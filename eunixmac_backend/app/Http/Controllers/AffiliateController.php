@@ -10,6 +10,7 @@ use App\Models\Payment;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\DB;
 
 class AffiliateController extends Controller
 {
@@ -86,21 +87,39 @@ class AffiliateController extends Controller
             // Check if payment already processed
             $existingPayment = Payment::where('reference', $reference)->first();
             if (!$existingPayment) {
-                // Create payment record
-                $payment = Payment::create([
-                    'user_id' => $user->id,
-                    'payable_id' => $user->id,
-                    'payable_type' => 'affiliate_enrollment',
-                    'amount' => $data['amount'] / 100,
-                    'reference' => $reference,
-                    'status' => 'success',
-                ]);
+                // Payment creation and affiliate activation must succeed or
+                // fail together - otherwise a Payment row could exist while
+                // is_affiliate stays false, and the `$existingPayment` check
+                // above would then permanently block ever retrying this
+                // reference.
+                try {
+                    $payment = DB::transaction(function () use ($user, $reference, $data) {
+                        $payment = Payment::create([
+                            'user_id' => $user->id,
+                            'payable_id' => $user->id,
+                            'payable_type' => 'affiliate_enrollment',
+                            'amount' => $data['amount'] / 100,
+                            'reference' => $reference,
+                            'status' => 'success',
+                        ]);
 
-                // Activate affiliate status
-                $user->is_affiliate = true;
-                $user->referral_code = strtoupper(Str::random(8));
-                $user->affiliate_enrolled_at = now();
-                $user->save();
+                        $user->is_affiliate = true;
+                        $user->referral_code = strtoupper(Str::random(8));
+                        $user->affiliate_enrolled_at = now();
+                        $user->save();
+
+                        return $payment;
+                    });
+                } catch (\Exception $e) {
+                    Log::error('Affiliate enrollment activation failed: ' . $e->getMessage(), [
+                        'reference' => $reference,
+                        'user_id' => $user->id,
+                    ]);
+
+                    return redirect(env('FRONTEND_URL') . '/dashboard?tab=affiliate&status=error&message=' . urlencode(
+                        'Payment received but activation failed. Please contact support with reference ' . $reference
+                    ));
+                }
 
                 // Process affiliate commission for the referrer
                 // If this user was referred by an active affiliate, pay them 65% of the enrollment fee

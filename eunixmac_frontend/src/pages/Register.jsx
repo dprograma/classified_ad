@@ -173,7 +173,7 @@ function Register() {
             </Typography>
           </Box>
 
-          <SocialLoginButtons />
+          <SocialLoginButtons referralCode={referralCode} />
           
           <Divider sx={{ my: 3 }}>
             <Typography variant="body2" color="text.secondary" sx={{ px: 2 }}>

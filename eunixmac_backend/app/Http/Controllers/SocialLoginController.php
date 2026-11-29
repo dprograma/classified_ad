@@ -31,6 +31,22 @@ class SocialLoginController extends Controller
             $state = Str::random(40);
             session(['oauth_state' => $state]);
 
+            // Carry a referral code through the OAuth round trip, since the
+            // provider's callback has no way to echo back our query params.
+            // Only persist it if it actually belongs to an active affiliate,
+            // same validation as the plain email registration flow.
+            $ref = request()->query('ref');
+            if ($ref) {
+                $referrer = User::where('referral_code', $ref)->where('is_affiliate', true)->first();
+                if ($referrer) {
+                    session(['oauth_referred_by' => $referrer->id]);
+                } else {
+                    session()->forget('oauth_referred_by');
+                }
+            } else {
+                session()->forget('oauth_referred_by');
+            }
+
             if ($provider === 'facebook') {
                 // Use Socialite to manage the full OAuth flow (redirect + token exchange)
                 return Socialite::driver('facebook')
@@ -113,6 +129,11 @@ class SocialLoginController extends Controller
                 $email = $provider . '_user_' . $providerId . '@' . $provider . '.social';
             }
 
+            // Read and clear the referral set on redirect(), so it only ever
+            // applies to the new-user-creation branch below and can't leak
+            // into some later, unrelated social login in the same session.
+            $referredBy = session()->pull('oauth_referred_by');
+
             // Check if user exists with this provider
             $user = User::where('provider', $provider)
                 ->where('provider_id', $providerId)
@@ -152,6 +173,7 @@ class SocialLoginController extends Controller
                         'email_verified_at' => now(), // Social logins are pre-verified
                         'referral_code' => $this->generateUniqueReferralCode(),
                         'phone_number' => '', // Not provided by social login
+                        'referred_by' => $referredBy,
                     ]);
 
                     // Create default user settings

@@ -4,7 +4,7 @@ import { Google as GoogleIcon, Facebook as FacebookIcon, Twitter as TwitterIcon 
 import { API_CONFIG } from '../config/api';
 import { toast } from 'react-toastify';
 
-const SocialLoginButtons = () => {
+const SocialLoginButtons = ({ referralCode } = {}) => {
     const [loadingProvider, setLoadingProvider] = useState(null);
 
     const handleSocialLogin = (provider) => {
@@ -20,7 +20,9 @@ const SocialLoginButtons = () => {
 
             // Small delay to show loading state
             setTimeout(() => {
-                const redirectUrl = `${API_CONFIG.BASE_URL}/auth/${provider}/redirect`;
+                const redirectUrl = referralCode
+                    ? `${API_CONFIG.BASE_URL}/auth/${provider}/redirect?ref=${encodeURIComponent(referralCode)}`
+                    : `${API_CONFIG.BASE_URL}/auth/${provider}/redirect`;
 
                 // Log the redirect for debugging
                 console.log(`Redirecting to: ${redirectUrl}`);
