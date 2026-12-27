@@ -17,6 +17,7 @@ import {
   FormHelperText
 } from '@mui/material';
 import { CloudUpload, Delete, PhotoCamera } from '@mui/icons-material';
+import { toast } from 'react-toastify';
 import useApi from '../hooks/useApi';
 import { getLocationOptions } from '../data/nigeriaLocations';
 
@@ -100,21 +101,25 @@ function PostAd() {
     setCustomFields(prev => ({ ...prev, [fieldName]: value }));
   };
 
+  // Keep these in sync with AdController's validation rules
+  // ('images.*' => 'image|mimes:jpeg,png,jpg,gif,webp|max:5120').
+  const MAX_IMAGE_SIZE = 5 * 1024 * 1024; // 5MB
+  const ACCEPTED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+
   const handleImageChange = (event) => {
     const files = Array.from(event.target.files);
-    const maxSize = 2 * 1024 * 1024; // 2MB (matching PHP upload_max_filesize limit)
     const validFiles = [];
     const previews = [];
     let errorMessages = [];
 
     files.forEach(file => {
-      if (file.size > maxSize) {
-        errorMessages.push(`${file.name} is too large (${(file.size / 1024 / 1024).toFixed(2)}MB). Max size is 2MB.`);
+      if (!ACCEPTED_IMAGE_TYPES.includes(file.type)) {
+        errorMessages.push(`${file.name} is not an accepted image type (use JPG, PNG, GIF or WEBP).`);
         return;
       }
 
-      if (!file.type.startsWith('image/')) {
-        errorMessages.push(`${file.name} is not an image.`);
+      if (file.size > MAX_IMAGE_SIZE) {
+        errorMessages.push(`${file.name} is too large (${(file.size / 1024 / 1024).toFixed(2)}MB). Max size is 5MB.`);
         return;
       }
 
@@ -131,12 +136,16 @@ function PostAd() {
     });
 
     if (errorMessages.length > 0) {
-      setErrors(prev => ({ ...prev, images: errorMessages.join(' ') }));
+      const combined = errorMessages.join(' ');
+      setErrors(prev => ({ ...prev, images: combined }));
+      toast.error(combined);
     } else if (validFiles.length > 0 && errors.images) {
       setErrors(prev => ({ ...prev, images: '' }));
     }
 
     setImages(prev => [...prev, ...validFiles]);
+    // Allow re-selecting the same file(s) after a rejection without a reload.
+    event.target.value = '';
   };
 
   const removeImage = (index) => {
@@ -227,13 +236,32 @@ function PostAd() {
       
     } catch (error) {
       console.error('Error posting ad:', error);
-      console.log('Error response data:', error.response?.data);
-      console.log('Error status:', error.response?.status);
-      
+
       if (error.response?.data?.errors) {
-        setErrors(error.response.data.errors);
+        // Laravel returns array-field errors as dot-notation keys like
+        // "images.0" or "custom_fields.0.field_value" - collapse each down
+        // to its top-level field (e.g. "images") so the existing
+        // errors.images / errors.title lookups actually match, and so a
+        // rejected image is never silently dropped with no feedback.
+        const flattened = {};
+        const allMessages = [];
+
+        Object.entries(error.response.data.errors).forEach(([key, messages]) => {
+          const messageList = Array.isArray(messages) ? messages : [messages];
+          allMessages.push(...messageList);
+
+          const topLevelKey = key.split('.')[0];
+          flattened[topLevelKey] = flattened[topLevelKey]
+            ? `${flattened[topLevelKey]} ${messageList.join(' ')}`
+            : messageList.join(' ');
+        });
+
+        setErrors(flattened);
+        toast.error(allMessages[0] || 'Please fix the highlighted errors and try again.');
       } else {
-        setErrors({ submit: error.response?.data?.message || 'Failed to post ad. Please try again.' });
+        const message = error.response?.data?.message || 'Failed to post ad. Please try again.';
+        setErrors({ submit: message });
+        toast.error(message);
       }
     }
   };
@@ -555,7 +583,7 @@ function PostAd() {
                     </Button>
                   </label>
                   <Typography variant="body2" color="text.secondary">
-                    Upload up to 10 images (Max 2MB each)
+                    Upload up to 10 images (JPG, PNG, GIF or WEBP, max 5MB each)
                   </Typography>
                   {errors.images && (
                     <Typography variant="body2" color="error" sx={{ mt: 1 }}>

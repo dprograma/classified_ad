@@ -277,6 +277,7 @@ class BookController extends Controller
             'email' => $user->email,
             'amount' => $amount * 100,
             'callback_url' => env('APP_URL') . '/api/payments/verify',
+            'split_code' => config('services.paystack.commission_split_code'),
             'metadata' => [
                 'ad_id' => $ad->id,
                 'user_id' => $user->id,

@@ -123,20 +123,25 @@ function EditAd() {
     setCustomFields(prev => ({ ...prev, [fieldName]: value }));
   };
 
+  // Keep these in sync with AdController's validation rules
+  // ('images.*' => 'image|mimes:jpeg,png,jpg,gif,webp|max:5120').
+  const MAX_IMAGE_SIZE = 5 * 1024 * 1024; // 5MB
+  const ACCEPTED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+
   const handleImageChange = (event) => {
     const files = Array.from(event.target.files);
-    const maxSize = 5 * 1024 * 1024; // 5MB
     const validFiles = [];
     const previews = [];
+    const errorMessages = [];
 
     files.forEach(file => {
-      if (file.size > maxSize) {
-        setErrors(prev => ({ ...prev, images: `File ${file.name} is too large. Max size is 5MB.` }));
+      if (!ACCEPTED_IMAGE_TYPES.includes(file.type)) {
+        errorMessages.push(`${file.name} is not an accepted image type (use JPG, PNG, GIF or WEBP).`);
         return;
       }
 
-      if (!file.type.startsWith('image/')) {
-        setErrors(prev => ({ ...prev, images: `File ${file.name} is not an image.` }));
+      if (file.size > MAX_IMAGE_SIZE) {
+        errorMessages.push(`${file.name} is too large (${(file.size / 1024 / 1024).toFixed(2)}MB). Max size is 5MB.`);
         return;
       }
 
@@ -152,10 +157,17 @@ function EditAd() {
       reader.readAsDataURL(file);
     });
 
+    if (errorMessages.length > 0) {
+      const combined = errorMessages.join(' ');
+      setErrors(prev => ({ ...prev, images: combined }));
+      toast.error(combined);
+    }
+
     setImages(validFiles);
     if (validFiles.length > 0 && errors.images) {
       setErrors(prev => ({ ...prev, images: '' }));
     }
+    event.target.value = '';
   };
 
   const removeNewImage = (index) => {
@@ -248,9 +260,29 @@ function EditAd() {
       console.error('Error updating ad:', error);
 
       if (error.response?.data?.errors) {
-        setErrors(error.response.data.errors);
+        // Laravel returns array-field errors as dot-notation keys like
+        // "images.0" - collapse each down to its top-level field (e.g.
+        // "images") so errors.images actually matches, and a rejected
+        // image is never silently dropped with no feedback.
+        const flattened = {};
+        const allMessages = [];
+
+        Object.entries(error.response.data.errors).forEach(([key, messages]) => {
+          const messageList = Array.isArray(messages) ? messages : [messages];
+          allMessages.push(...messageList);
+
+          const topLevelKey = key.split('.')[0];
+          flattened[topLevelKey] = flattened[topLevelKey]
+            ? `${flattened[topLevelKey]} ${messageList.join(' ')}`
+            : messageList.join(' ');
+        });
+
+        setErrors(flattened);
+        toast.error(allMessages[0] || 'Please fix the highlighted errors and try again.');
       } else {
-        setErrors({ submit: error.response?.data?.message || 'Failed to update ad. Please try again.' });
+        const message = error.response?.data?.message || 'Failed to update ad. Please try again.';
+        setErrors({ submit: message });
+        toast.error(message);
       }
     }
   };

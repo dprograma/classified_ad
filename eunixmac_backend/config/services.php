@@ -54,6 +54,10 @@ return [
         'public_key' => env('PAYSTACK_PUBLIC_KEY'),
         'secret_key' => env('PAYSTACK_SECRET_KEY'),
         'url' => env('PAYSTACK_PAYMENT_URL', 'https://api.paystack.co'),
+        // Splits the platform's commission 60/40 between the two partners.
+        // Only applied to transactions with a fixed, known commission rate
+        // (currently book purchases) - see BookController::initiatePayment.
+        'commission_split_code' => env('PAYSTACK_COMMISSION_SPLIT_CODE', 'SPL_QFeO1LXTfg'),
     ],
 
 ];

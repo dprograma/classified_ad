@@ -58,7 +58,9 @@ const PaymentHistorySection = () => {
     total_earned: 0,
     total_transactions: 0,
     material_payments: 0,
-    affiliate_payments: 0
+    sale_payments: 0,
+    affiliate_payments: 0,
+    withdrawal_payments: 0
   });
   const [pagination, setPagination] = useState({
     current_page: 1,
@@ -68,8 +70,8 @@ const PaymentHistorySection = () => {
   });
   const { callApi, loading } = useApi();
 
-  const tabLabels = ['All Payments', 'Materials', 'Affiliate Payouts'];
-  const tabFilters = ['all', 'materials', 'affiliate'];
+  const tabLabels = ['All', 'Materials', 'Book Sales', 'Affiliate Payouts', 'Withdrawals'];
+  const tabFilters = ['all', 'materials', 'sales', 'affiliate', 'withdrawals'];
 
   // Fetch payment statistics
   const fetchStats = async () => {
@@ -133,8 +135,13 @@ const PaymentHistorySection = () => {
 
   const getPaymentIcon = (payment) => {
     switch (payment.payable_type) {
-      case 'EducationalMaterial':
+      case 'Book':
+      case 'Book Sale':
         return <School color="info" />;
+      case 'Affiliate Commission':
+        return <Group color="success" />;
+      case 'Withdrawal':
+        return <AttachMoney color="action" />;
       default:
         return <Payment color="action" />;
     }
@@ -143,7 +150,13 @@ const PaymentHistorySection = () => {
   const getPaymentTypeLabel = (payment) => {
     switch (payment.payable_type) {
       case 'Book':
-        return 'Book';
+        return 'Book Purchase';
+      case 'Book Sale':
+        return 'Book Sale';
+      case 'Affiliate Commission':
+        return 'Affiliate Commission';
+      case 'Withdrawal':
+        return 'Withdrawal';
       default:
         return payment.type || 'Payment';
     }
@@ -291,7 +304,9 @@ const PaymentHistorySection = () => {
               switch (index) {
                 case 0: count = stats.total_transactions; break;
                 case 1: count = stats.material_payments; break;
-                case 2: count = stats.affiliate_payments; break;
+                case 2: count = stats.sale_payments; break;
+                case 3: count = stats.affiliate_payments; break;
+                case 4: count = stats.withdrawal_payments; break;
               }
             }
             return (
@@ -372,9 +387,9 @@ const PaymentHistorySection = () => {
                     </TableCell>
                     <TableCell>
                       <Typography variant="body2" fontWeight="bold" color={
-                        payment.type === 'affiliate_payout' ? 'success.main' : 'text.primary'
+                        payment.direction === 'in' ? 'success.main' : 'text.primary'
                       }>
-                        {payment.type === 'affiliate_payout' ? '+' : '-'}₦{parseFloat(payment.amount).toLocaleString()}
+                        {payment.direction === 'in' ? '+' : '-'}₦{parseFloat(payment.amount).toLocaleString()}
                       </Typography>
                     </TableCell>
                     <TableCell>
@@ -405,10 +420,10 @@ const PaymentHistorySection = () => {
                           <Visibility />
                         </IconButton>
                         
-                        {payment.status === 'success' && (
+                        {payment.status === 'success' && payment.receipt_id && (
                           <IconButton
                             size="small"
-                            onClick={() => downloadReceipt(payment.id)}
+                            onClick={() => downloadReceipt(payment.receipt_id)}
                             disabled={loading}
                           >
                             <Download />
@@ -471,9 +486,9 @@ const PaymentHistorySection = () => {
                     Amount
                   </Typography>
                   <Typography variant="h6" fontWeight="bold" color={
-                    selectedPayment.type === 'affiliate_payout' ? 'success.main' : 'text.primary'
+                    selectedPayment.direction === 'in' ? 'success.main' : 'text.primary'
                   }>
-                    {selectedPayment.type === 'affiliate_payout' ? '+' : '-'}₦{parseFloat(selectedPayment.amount).toLocaleString()}
+                    {selectedPayment.direction === 'in' ? '+' : '-'}₦{parseFloat(selectedPayment.amount).toLocaleString()}
                   </Typography>
                 </Grid>
                 <Grid item xs={6}>
@@ -536,11 +551,11 @@ const PaymentHistorySection = () => {
           <Button onClick={() => setReceiptDialogOpen(false)}>
             Close
           </Button>
-          {selectedPayment?.status === 'success' && (
+          {selectedPayment?.status === 'success' && selectedPayment?.receipt_id && (
             <Button
               variant="contained"
               startIcon={<Download />}
-              onClick={() => downloadReceipt(selectedPayment.id)}
+              onClick={() => downloadReceipt(selectedPayment.receipt_id)}
               disabled={loading}
             >
               Download Receipt

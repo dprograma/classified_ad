@@ -149,16 +149,38 @@ class User extends Authenticatable implements MustVerifyEmail
     }
 
     /**
-     * Get available balance for withdrawal (book earnings minus withdrawn amount)
+     * Affiliate commissions approved and ready to withdraw (not yet paid out).
+     */
+    public function getAffiliateEarningsAttribute()
+    {
+        return $this->affiliateCommissions()
+            ->where('status', 'approved')
+            ->sum('commission_amount');
+    }
+
+    /**
+     * Combined earnings across every revenue stream this user has - book
+     * sales as a seller, and affiliate commissions - the single wallet a
+     * withdrawal request draws against regardless of which role earned it.
+     */
+    public function getCombinedEarningsAttribute()
+    {
+        return $this->book_earnings + $this->affiliate_earnings;
+    }
+
+    /**
+     * Get available balance for withdrawal: combined earnings across every
+     * revenue stream, minus whatever has already been withdrawn or is in
+     * flight. One wallet, regardless of whether the money came from book
+     * sales, affiliate commissions, or both.
      */
     public function getAvailableWithdrawalBalance()
     {
-        $totalEarnings = $this->book_earnings;
         $totalWithdrawn = $this->withdrawals()
             ->whereIn('status', ['completed', 'processing'])
             ->sum('amount');
 
-        return max(0, $totalEarnings - $totalWithdrawn);
+        return max(0, $this->combined_earnings - $totalWithdrawn);
     }
 
     /**
