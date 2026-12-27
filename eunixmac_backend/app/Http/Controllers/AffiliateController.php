@@ -15,7 +15,8 @@ use Illuminate\Support\Facades\DB;
 class AffiliateController extends Controller
 {
     const AFFILIATE_ENROLLMENT_FEE = 3000; // ₦3,000
-    const COMMISSION_RATE = 65; // 65%
+    const COMMISSION_RATE = 65; // 65% of the enrollment fee, to the referrer
+    const PARTNER_COMMISSION_SHARE = 40; // of the platform's remaining share, to the partner
     const MINIMUM_WITHDRAWAL = 3000; // ₦3,000
 
     /**
@@ -32,6 +33,28 @@ class AffiliateController extends Controller
             ], 400);
         }
 
+        // Whether this enrollment has a valid referrer determines how much
+        // of the fee is platform revenue (100% if not, 35% if so - the
+        // referrer takes 65%). Locked in right now, at the moment the
+        // charge is created, and carried through in metadata rather than
+        // re-derived at verification time: the referrer's is_affiliate
+        // status could otherwise change in the interim and desync the
+        // commission we credit from the money Paystack actually routed
+        // via transaction_charge below.
+        $referrer = $user->referred_by ? User::find($user->referred_by) : null;
+        $hasValidReferrer = $referrer && $referrer->is_affiliate && $referrer->id !== $user->id;
+
+        $platformShare = $hasValidReferrer
+            ? self::AFFILIATE_ENROLLMENT_FEE * (100 - self::COMMISSION_RATE) / 100
+            : self::AFFILIATE_ENROLLMENT_FEE;
+
+        // Everything not going to the partner's subaccount stays in the
+        // main wallet - the referrer's 65% (paid out later via the normal
+        // withdrawal flow) and the owner's 60% of the platform share both
+        // settle there, since the owner already controls that account.
+        $partnerAmount = $platformShare * self::PARTNER_COMMISSION_SHARE / 100;
+        $mainAccountAmount = self::AFFILIATE_ENROLLMENT_FEE - $partnerAmount;
+
         $response = Http::withHeaders([
             'Authorization' => 'Bearer ' . env('PAYSTACK_SECRET_KEY'),
             'Content-Type' => 'application/json',
@@ -39,9 +62,13 @@ class AffiliateController extends Controller
             'email' => $user->email,
             'amount' => self::AFFILIATE_ENROLLMENT_FEE * 100, // Convert to kobo
             'callback_url' => env('APP_URL') . '/api/affiliate/verify-enrollment',
+            'subaccount' => config('services.paystack.partner_subaccount_code'),
+            'transaction_charge' => (int) round($mainAccountAmount * 100), // kobo reserved for the main account
+            'bearer' => 'account',
             'metadata' => [
                 'user_id' => $user->id,
                 'type' => 'affiliate_enrollment',
+                'has_valid_referrer' => $hasValidReferrer,
             ],
         ]);
 
@@ -121,13 +148,19 @@ class AffiliateController extends Controller
                     ));
                 }
 
-                // Process affiliate commission for the referrer
-                // If this user was referred by an active affiliate, pay them 65% of the enrollment fee
+                // Process affiliate commission for the referrer. Honor the
+                // has_valid_referrer decision locked in at initiateEnrollment
+                // time (it's what Paystack's transaction_charge split was
+                // actually computed against) rather than re-checking
+                // $affiliate->is_affiliate fresh here - if that status
+                // changed in between, re-deriving it would credit a
+                // commission that doesn't match the money Paystack really
+                // routed to the main account vs the partner subaccount.
                 try {
-                    if ($user->referred_by) {
+                    if ($user->referred_by && ($metadata['has_valid_referrer'] ?? false)) {
                         $affiliate = User::find($user->referred_by);
 
-                        if ($affiliate && $affiliate->is_affiliate) {
+                        if ($affiliate) {
                             $commissionAmount = (self::AFFILIATE_ENROLLMENT_FEE * self::COMMISSION_RATE) / 100;
 
                             AffiliateCommission::create([
