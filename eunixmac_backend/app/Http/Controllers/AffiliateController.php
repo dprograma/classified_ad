@@ -172,7 +172,7 @@ class AffiliateController extends Controller
         $totalReferrals = User::where('referred_by', $user->id)->count();
         $successfulReferrals = User::where('referred_by', $user->id)->where('is_affiliate', true)->count();
 
-        $totalEarnings = AffiliateCommission::where('affiliate_id', $user->id)
+        $affiliateCommissionEarnings = AffiliateCommission::where('affiliate_id', $user->id)
             ->whereIn('status', ['approved', 'paid'])
             ->sum('commission_amount');
 
@@ -180,9 +180,11 @@ class AffiliateController extends Controller
             ->where('status', 'pending')
             ->sum('commission_amount');
 
-        $availableBalance = AffiliateCommission::where('affiliate_id', $user->id)
-            ->where('status', 'approved')
-            ->sum('commission_amount');
+        // One combined wallet: this affiliate's commissions plus any
+        // book-sale earnings they have as a seller, matching whatever
+        // WithdrawalController::stats() reports elsewhere in the app.
+        $totalEarnings = $user->combined_earnings;
+        $availableBalance = $user->getAvailableWithdrawalBalance();
 
         $totalWithdrawn = Withdrawal::where('user_id', $user->id)
             ->where('status', 'completed')
@@ -211,12 +213,16 @@ class AffiliateController extends Controller
             ->take(5)
             ->get();
 
+        $primaryBankAccount = $user->bankAccounts()->where('is_primary', true)->first()
+            ?? $user->bankAccounts()->first();
+
         return response()->json([
             'referral_code' => $user->referral_code,
             'referral_link' => env('FRONTEND_URL') . '/register?ref=' . $user->referral_code,
             'total_referrals' => $totalReferrals,
             'successful_referrals' => $successfulReferrals,
             'total_earnings' => (float) $totalEarnings,
+            'affiliate_commission_earnings' => (float) $affiliateCommissionEarnings,
             'pending_earnings' => (float) $pendingEarnings,
             'available_balance' => (float) $availableBalance,
             'total_withdrawn' => (float) $totalWithdrawn,
@@ -224,11 +230,15 @@ class AffiliateController extends Controller
             'minimum_withdrawal' => self::MINIMUM_WITHDRAWAL,
             'recent_commissions' => $recentCommissions,
             'recent_withdrawals' => $recentWithdrawals,
-            'bank_account' => [
-                'bank_name' => $user->bank_name,
-                'account_number' => $user->bank_account_number,
-                'account_name' => $user->bank_account_name,
-            ],
+            // Sourced from the same bank_accounts table every other
+            // withdrawal flow uses, so this is the account withdrawals
+            // actually disburse to - not the separate legacy fields.
+            'bank_account' => $primaryBankAccount ? [
+                'id' => $primaryBankAccount->id,
+                'bank_name' => $primaryBankAccount->bank_name,
+                'account_number' => $primaryBankAccount->account_number,
+                'account_name' => $primaryBankAccount->account_name,
+            ] : null,
         ]);
     }
 
@@ -262,20 +272,42 @@ class AffiliateController extends Controller
         }
 
         $verifiedData = $verifyResponse->json()['data'];
+        $accountName = $verifiedData['account_name'] ?? $request->bank_account_name;
 
-        $user->update([
-            'bank_name' => $request->bank_name,
-            'bank_code' => $request->bank_code,
-            'bank_account_number' => $request->bank_account_number,
-            'bank_account_name' => $verifiedData['account_name'] ?? $request->bank_account_name,
-        ]);
+        // Store in the same bank_accounts table every other withdrawal flow
+        // uses, so this account is actually what the combined wallet pays
+        // out to - not a separate, affiliate-only record.
+        $bankAccount = $user->bankAccounts()
+            ->where('account_number', $request->bank_account_number)
+            ->where('bank_code', $request->bank_code)
+            ->first();
+
+        if ($bankAccount) {
+            $bankAccount->update([
+                'bank_name' => $request->bank_name,
+                'account_name' => $accountName,
+                'is_verified' => true,
+                'verified_at' => now(),
+            ]);
+        } else {
+            $bankAccount = $user->bankAccounts()->create([
+                'bank_name' => $request->bank_name,
+                'bank_code' => $request->bank_code,
+                'account_number' => $request->bank_account_number,
+                'account_name' => $accountName,
+                'is_primary' => $user->bankAccounts()->count() === 0,
+                'is_verified' => true,
+                'verified_at' => now(),
+            ]);
+        }
 
         return response()->json([
             'message' => 'Bank account updated successfully',
             'bank_account' => [
-                'bank_name' => $user->bank_name,
-                'account_number' => $user->bank_account_number,
-                'account_name' => $user->bank_account_name,
+                'id' => $bankAccount->id,
+                'bank_name' => $bankAccount->bank_name,
+                'account_number' => $bankAccount->account_number,
+                'account_name' => $bankAccount->account_name,
             ],
         ]);
     }
@@ -299,86 +331,34 @@ class AffiliateController extends Controller
     }
 
     /**
-     * Request withdrawal
+     * Request withdrawal. Affiliates share the same combined wallet
+     * (book-sale earnings + affiliate commissions), the same bank_accounts
+     * table, and the same admin-approval flow as every other withdrawal -
+     * this just forwards into that single code path (WithdrawalController)
+     * instead of duplicating its balance checks and disbursement logic.
      */
     public function requestWithdrawal(Request $request)
     {
-        $request->validate([
-            'amount' => 'required|numeric|min:' . self::MINIMUM_WITHDRAWAL,
-        ]);
-
         $user = $request->user();
 
         if (!$user->is_affiliate) {
             return response()->json(['message' => 'Not an affiliate'], 403);
         }
 
-        // Check if bank account is set up
-        if (!$user->bank_account_number || !$user->bank_code) {
-            return response()->json([
-                'message' => 'Please set up your bank account first'
-            ], 400);
+        if (!$request->filled('bank_account_id') && !$request->filled('account_number')) {
+            $bankAccount = $user->bankAccounts()->where('is_primary', true)->where('is_verified', true)->first()
+                ?? $user->bankAccounts()->where('is_verified', true)->first();
+
+            if (!$bankAccount) {
+                return response()->json([
+                    'message' => 'Please set up your bank account first'
+                ], 400);
+            }
+
+            $request->merge(['bank_account_id' => $bankAccount->id]);
         }
 
-        // Check available balance
-        $availableBalance = AffiliateCommission::where('affiliate_id', $user->id)
-            ->where('status', 'approved')
-            ->sum('commission_amount');
-
-        if ($request->amount > $availableBalance) {
-            return response()->json([
-                'message' => 'Insufficient balance. Available: ₦' . number_format($availableBalance, 2),
-                'available_balance' => (float) $availableBalance,
-            ], 400);
-        }
-
-        // Check for pending withdrawals
-        $pendingWithdrawal = Withdrawal::where('user_id', $user->id)
-            ->whereIn('status', ['pending', 'processing'])
-            ->first();
-
-        if ($pendingWithdrawal) {
-            return response()->json([
-                'message' => 'You have a pending withdrawal request. Please wait for it to be processed.'
-            ], 400);
-        }
-
-        // Reuse (or create) a BankAccount record from the affiliate's saved
-        // bank details, so this flows through the same admin-approved
-        // disbursement path as other withdrawals — nothing is transferred
-        // here; an admin must approve it first (see
-        // AdminController::approveWithdrawal).
-        $bankAccount = $user->bankAccounts()
-            ->where('account_number', $user->bank_account_number)
-            ->where('bank_code', $user->bank_code)
-            ->first();
-
-        if (!$bankAccount) {
-            $bankAccount = $user->bankAccounts()->create([
-                'bank_name' => $user->bank_name,
-                'bank_code' => $user->bank_code,
-                'account_number' => $user->bank_account_number,
-                'account_name' => $user->bank_account_name,
-                'is_primary' => $user->bankAccounts()->count() === 0,
-                'is_verified' => true,
-                'verified_at' => now(),
-            ]);
-        }
-
-        $withdrawal = Withdrawal::create([
-            'user_id' => $user->id,
-            'bank_account_id' => $bankAccount->id,
-            'amount' => $request->amount,
-            'fee' => 0,
-            'net_amount' => $request->amount,
-            'status' => 'pending',
-            'reference' => Withdrawal::generateReference(),
-        ]);
-
-        return response()->json([
-            'message' => 'Withdrawal request submitted successfully. It will be reviewed by an admin before funds are disbursed.',
-            'withdrawal' => $withdrawal->load('bankAccount'),
-        ], 201);
+        return app(WithdrawalController::class)->store($request);
     }
 
     /**

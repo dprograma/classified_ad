@@ -356,7 +356,7 @@ class AdController extends Controller
             'description' => ['required', 'string', new NoSpamContent()],
             'price' => 'required|numeric',
             'location' => 'required|string|max:255',
-            'images.*' => 'nullable|image|mimes:jpeg,png,jpg,gif,svg|max:2048',
+            'images.*' => 'nullable|image|mimes:jpeg,png,jpg,gif,webp|max:5120', // match store()'s limits
             'custom_fields.*.field_name' => 'required_with:custom_fields|string',
             'custom_fields.*.field_value' => 'required_with:custom_fields|string',
         ]);

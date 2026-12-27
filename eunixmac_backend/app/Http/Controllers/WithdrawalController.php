@@ -35,8 +35,10 @@ class WithdrawalController extends Controller
     {
         $user = $request->user();
 
-        // Calculate book earnings
+        // One combined wallet: book-sale earnings + affiliate commissions.
         $bookEarnings = $user->book_earnings;
+        $affiliateEarnings = $user->affiliate_earnings;
+        $totalEarnings = $bookEarnings + $affiliateEarnings;
 
         // Calculate total withdrawn
         $totalWithdrawn = $user->withdrawals()
@@ -44,7 +46,7 @@ class WithdrawalController extends Controller
             ->sum('amount');
 
         // Calculate available balance
-        $availableBalance = max(0, $bookEarnings - $totalWithdrawn);
+        $availableBalance = max(0, $totalEarnings - $totalWithdrawn);
 
         // Calculate pending withdrawals
         $pendingWithdrawals = $user->withdrawals()
@@ -52,7 +54,9 @@ class WithdrawalController extends Controller
             ->sum('amount');
 
         return response()->json([
-            'total_earnings' => $bookEarnings,
+            'total_earnings' => $totalEarnings,
+            'book_earnings' => $bookEarnings,
+            'affiliate_earnings' => $affiliateEarnings,
             'total_withdrawn' => $totalWithdrawn,
             'available_balance' => $availableBalance,
             'pending_withdrawals' => $pendingWithdrawals,
