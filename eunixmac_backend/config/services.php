@@ -58,6 +58,11 @@ return [
         // Only applied to transactions with a fixed, known commission rate
         // (currently book purchases) - see BookController::initiatePayment.
         'commission_split_code' => env('PAYSTACK_COMMISSION_SPLIT_CODE', 'SPL_QFeO1LXTfg'),
+        // The partner's own subaccount (Kvl Systems And Solutions Limited),
+        // used directly (not via the split code above) wherever the
+        // platform's commission rate isn't fixed - see
+        // AffiliateController::initiateEnrollment.
+        'partner_subaccount_code' => env('PAYSTACK_PARTNER_SUBACCOUNT_CODE', 'ACCT_2oo96ud5wqb1pvr'),
     ],
 
 ];
