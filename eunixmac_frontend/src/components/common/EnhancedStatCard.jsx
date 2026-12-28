@@ -24,7 +24,7 @@ const EnhancedStatCard = ({
 
   if (loading) {
     return (
-      <div className="enhanced-stat-card enhanced-stat-card--loading">
+      <div className="enhanced-stat-card enhanced-stat-card--loading" role="article" aria-busy="true">
         <div className="enhanced-stat-card__content">
           <div className="enhanced-stat-card__icon-skeleton"></div>
           <div className="enhanced-stat-card__data">

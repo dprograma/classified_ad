@@ -15,21 +15,21 @@ class AuthenticationTest extends TestCase
         $response = $this->postJson('/api/register', [
             'name' => 'Test User',
             'email' => 'test@example.com',
+            'phone_number' => '08012345678',
             'password' => 'password',
             'password_confirmation' => 'password',
         ]);
 
-        $response->assertStatus(201)
+        $response->assertStatus(200)
                 ->assertJsonStructure([
-                    'user' => [
-                        'id',
-                        'name',
-                        'email',
-                        'created_at',
-                        'updated_at',
-                    ],
-                    'token'
+                    'access_token',
+                    'token_type',
                 ]);
+
+        $this->assertDatabaseHas('users', [
+            'email' => 'test@example.com',
+            'phone_number' => '08012345678',
+        ]);
     }
 
     public function test_users_can_login(): void
@@ -50,7 +50,8 @@ class AuthenticationTest extends TestCase
                         'created_at',
                         'updated_at',
                     ],
-                    'token'
+                    'access_token',
+                    'token_type',
                 ]);
     }
 

@@ -1,5 +1,3 @@
-import React from 'react';
-import React from 'react';
 import React, { useState, useEffect } from 'react';
 import { PieChart, Pie, Cell, ResponsiveContainer, Legend } from 'recharts';
 import Card from '../ui/Card';

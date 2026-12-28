@@ -1,14 +1,15 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react';
+import { vi } from 'vitest';
 import AdminDashboard from './AdminDashboard';
 
 // Mock the child components to isolate the test
-jest.mock('../components/admin/KpiCard', () => (props) => <div data-testid="kpi-card">{JSON.stringify(props)}</div>);
-jest.mock('../components/admin/ActivityChart', () => () => <div data-testid="activity-chart" />);
-jest.mock('../components/admin/RecentEvents', () => () => <div data-testid="recent-events" />);
-jest.mock('../components/admin/ResourceUtilization', () => () => <div data-testid="resource-utilization" />);
-jest.mock('../components/admin/QuickActions', () => () => <div data-testid="quick-actions" />);
-jest.mock('../components/ui/DateRangePicker', () => () => <div data-testid="date-range-picker" />);
+vi.mock('../components/admin/KpiCard', () => ({ default: (props) => <div data-testid="kpi-card">{JSON.stringify(props)}</div> }));
+vi.mock('../components/admin/ActivityChart', () => ({ default: () => <div data-testid="activity-chart" /> }));
+vi.mock('../components/admin/RecentEvents', () => ({ default: () => <div data-testid="recent-events" /> }));
+vi.mock('../components/admin/ResourceUtilization', () => ({ default: () => <div data-testid="resource-utilization" /> }));
+vi.mock('../components/admin/QuickActions', () => ({ default: () => <div data-testid="quick-actions" /> }));
+vi.mock('../components/ui/DateRangePicker', () => ({ default: () => <div data-testid="date-range-picker" /> }));
 
 describe('AdminDashboard', () => {
   it('renders the main dashboard heading', () => {
