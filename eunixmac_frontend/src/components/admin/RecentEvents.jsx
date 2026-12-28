@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import React, { useState, useEffect } from 'react';
 import Card from '../ui/Card';
 import Skeleton from '../ui/Skeleton';
 import useApi from '../../hooks/useApi';

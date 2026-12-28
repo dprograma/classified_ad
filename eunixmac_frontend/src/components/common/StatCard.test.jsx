@@ -1,13 +1,13 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react';
+import { vi } from 'vitest';
 import '@testing-library/jest-dom';
 import EnhancedStatCard from './EnhancedStatCard';
 import StatCardsContainer from './StatCardsContainer';
 import { Store, TrendingUp, Visibility, Message } from '@mui/icons-material';
 
-// Mock CSS modules for testing
-jest.mock('./EnhancedStatCard.css', () => ({}));
-jest.mock('./StatCardsContainer.css', () => ({}));
+// Vitest's Vite-based transform handles these CSS imports natively, so
+// unlike under Jest there's nothing to mock here.
 
 describe('EnhancedStatCard', () => {
   const defaultProps = {
@@ -29,7 +29,7 @@ describe('EnhancedStatCard', () => {
   });
 
   test('renders clickable card', () => {
-    const onClick = jest.fn();
+    const onClick = vi.fn();
     render(<EnhancedStatCard {...defaultProps} onClick={onClick} />);
     expect(screen.getByRole('button')).toBeInTheDocument();
   });
@@ -127,7 +127,7 @@ describe('Responsive Design', () => {
 
 describe('Accessibility', () => {
   test('provides proper ARIA attributes for clickable cards', () => {
-    const onClick = jest.fn();
+    const onClick = vi.fn();
     render(
       <EnhancedStatCard
         icon={Store}

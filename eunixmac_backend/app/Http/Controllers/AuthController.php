@@ -69,7 +69,11 @@ class AuthController extends Controller
 
         $token = $user->createToken('auth_token')->plainTextToken;
 
+        // Login.jsx reads response.user and response.access_token - without
+        // 'user' here, every normal email/password login silently left the
+        // logged-in user's data unset in the app.
         return response()->json([
+            'user' => $user,
             'access_token' => $token,
             'token_type' => 'Bearer',
         ]);
@@ -105,38 +109,13 @@ class AuthController extends Controller
 
     public function becomeAffiliate(Request $request)
     {
-        $user = $request->user();
-
-        if ($user->is_affiliate) {
-            return response()->json([
-                'message' => 'You are already an affiliate',
-                'referral_link' => env('FRONTEND_URL') . '/register?ref=' . $user->referral_code,
-            ], 400);
-        }
-
-        // Affiliate enrollment requires payment via Paystack
-        // Redirect to the affiliate enrollment flow
-        $response = Http::withHeaders([
-            'Authorization' => 'Bearer ' . env('PAYSTACK_SECRET_KEY'),
-            'Content-Type' => 'application/json',
-        ])->post('https://api.paystack.co/transaction/initialize', [
-            'email' => $user->email,
-            'amount' => 3000 * 100, // ₦3,000 in kobo
-            'callback_url' => env('APP_URL') . '/api/affiliate/verify-enrollment',
-            'metadata' => [
-                'user_id' => $user->id,
-                'type' => 'affiliate_enrollment',
-            ],
-        ]);
-
-        if ($response->successful()) {
-            return response()->json($response->json());
-        }
-
-        return response()->json([
-            'message' => 'Payment initiation failed',
-            'error' => $response->json()
-        ], 500);
+        // Affiliate enrollment requires payment via Paystack, with the
+        // platform's commission split to the partner subaccount and the
+        // referrer-commission guardrails - all of which live in
+        // AffiliateController::initiateEnrollment. Delegate instead of
+        // duplicating that logic here, so this route can't drift out of
+        // sync with it again.
+        return app(AffiliateController::class)->initiateEnrollment($request);
     }
 
     public function updateProfile(Request $request)

@@ -28,29 +28,36 @@ class AdTest extends TestCase
                 'title' => 'Test Ad',
                 'description' => 'This is a test ad',
                 'price' => 100.00,
+                'location' => 'Lagos',
                 'category_id' => $category->id,
                 'images' => [$image1, $image2],
             ]);
 
         $response->assertStatus(201)
                 ->assertJsonStructure([
-                    'id',
-                    'title',
-                    'description',
-                    'price',
-                    'category_id',
-                    'user_id',
-                    'images' => [
-                        '*' => [
-                            'id',
-                            'url'
+                    'message',
+                    'ad' => [
+                        'id',
+                        'title',
+                        'description',
+                        'price',
+                        'category_id',
+                        'user_id',
+                        'images' => [
+                            '*' => [
+                                'id',
+                                'image_path',
+                            ]
                         ]
                     ]
                 ]);
 
         // Assert the files were stored
-        Storage::disk('public')->assertExists('ads/' . $image1->hashName());
-        Storage::disk('public')->assertExists('ads/' . $image2->hashName());
+        $ad = $response->json('ad');
+        $this->assertCount(2, $ad['images']);
+        foreach ($ad['images'] as $image) {
+            Storage::disk('public')->assertExists($image['image_path']);
+        }
     }
 
     public function test_validates_required_fields(): void

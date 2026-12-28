@@ -10,6 +10,7 @@ use Illuminate\Foundation\Testing\WithFaker;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Auth\Events\Verified;
 
 class ClientIssuesTest extends TestCase
@@ -24,7 +25,6 @@ class ClientIssuesTest extends TestCase
         Category::factory()->create([
             'id' => 83,
             'name' => 'Books',
-            'slug' => 'books'
         ]);
     }
 
@@ -35,21 +35,34 @@ class ClientIssuesTest extends TestCase
      */
     public function test_user_can_join_affiliate_program()
     {
+        Http::fake([
+            'api.paystack.co/*' => Http::response([
+                'status' => true,
+                'message' => 'Authorization URL created',
+                'data' => [
+                    'authorization_url' => 'https://checkout.paystack.com/abc123',
+                    'access_code' => 'abc123',
+                    'reference' => 'ref_abc123',
+                ],
+            ], 200),
+        ]);
+
         $user = User::factory()->create([
             'is_affiliate' => false
         ]);
 
+        // Enrollment is paid (via Paystack) and only flips is_affiliate
+        // once verify-enrollment confirms the payment - becoming an
+        // affiliate isn't instant, so this just initiates the checkout.
         $response = $this->actingAs($user, 'sanctum')
             ->postJson('/api/user/become-affiliate');
 
         $response->assertStatus(200)
-            ->assertJson([
-                'message' => 'You are now an affiliate!'
-            ]);
+            ->assertJsonPath('data.authorization_url', 'https://checkout.paystack.com/abc123');
 
         $this->assertDatabaseHas('users', [
             'id' => $user->id,
-            'is_affiliate' => true
+            'is_affiliate' => false
         ]);
     }
 
@@ -101,7 +114,7 @@ class ClientIssuesTest extends TestCase
 
         $response->assertStatus(200)
             ->assertJson([
-                'message' => 'You are now an agent!'
+                'message' => 'Congratulations! You are now an agent. You can start uploading books.'
             ]);
 
         $this->assertDatabaseHas('users', [
@@ -126,7 +139,7 @@ class ClientIssuesTest extends TestCase
 
         $response->assertStatus(400)
             ->assertJson([
-                'message' => 'You are already an agent'
+                'message' => 'User is already an agent'
             ]);
     }
 
@@ -243,7 +256,9 @@ class ClientIssuesTest extends TestCase
     {
         Storage::fake('public');
 
-        $user = User::factory()->create();
+        // Books can only be posted by agents/admins (enforced in
+        // AdController::store).
+        $user = User::factory()->create(['is_agent' => true]);
 
         $bookFile = UploadedFile::fake()->create('book.pdf', 1500);
 
@@ -297,7 +312,7 @@ class ClientIssuesTest extends TestCase
 
         $response->assertStatus(201);
 
-        $ad = $response->json('ad');
+        $ad = $response->json('book');
 
         $this->assertDatabaseHas('ads', [
             'id' => $ad['id'],
